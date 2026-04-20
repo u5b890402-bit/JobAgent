@@ -503,6 +503,14 @@ def require_playwright() -> Any:
     return sync_playwright, PlaywrightTimeoutError
 
 
+_STEALTH_ARGS = [
+    "--disable-blink-features=AutomationControlled",
+    "--no-first-run",
+    "--no-default-browser-check",
+]
+_STEALTH_SCRIPT = "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
+
+
 def browser_context(config: dict[str, Any], config_path: Path):
     sync_playwright, _ = require_playwright()
     root = config_path.resolve().parents[1]
@@ -510,17 +518,23 @@ def browser_context(config: dict[str, Any], config_path: Path):
     profile_dir.mkdir(parents=True, exist_ok=True)
     pw = sync_playwright().start()
     try:
+        launch_kwargs: dict[str, Any] = {
+            "headless": bool(config["browser"].get("headless", False)),
+            "args": _STEALTH_ARGS,
+            "ignore_default_args": ["--enable-automation"],
+        }
         try:
             context = pw.chromium.launch_persistent_context(
                 str(profile_dir),
-                headless=bool(config["browser"].get("headless", False)),
                 channel="chrome",
+                **launch_kwargs,
             )
         except Exception:
             context = pw.chromium.launch_persistent_context(
                 str(profile_dir),
-                headless=bool(config["browser"].get("headless", False)),
+                **launch_kwargs,
             )
+        context.add_init_script(_STEALTH_SCRIPT)
         return pw, context
     except Exception:
         pw.stop()
