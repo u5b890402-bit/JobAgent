@@ -1,0 +1,8 @@
+# Local browser cookies/session, reports, review packets, and run state
+.job-agent/
+var/job-agent/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/

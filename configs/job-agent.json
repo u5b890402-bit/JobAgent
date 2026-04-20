@@ -1,0 +1,87 @@
+{
+  "profile": {
+    "name": "Li-An Ding",
+    "preferred_name": "Angus",
+    "email": "u5b890402@gmail.com",
+    "phone": "3477531124",
+    "address": "2101 NE 177th Street, Shoreline, WA 98155",
+    "linkedin": "https://www.linkedin.com/in/li-an-ding-503b664a",
+    "resume_path": "/Users/u5b89/Documents/Important Documents/Angus/Amazon Job Seperation/Li-an Ding \u2013 Resume.pdf",
+    "needs_visa_sponsorship": false,
+    "veteran_status": "not_a_veteran",
+    "gender": "male",
+    "race_ethnicity": "Chinese",
+    "disability_status": "not_disabled"
+  },
+  "criteria": {
+    "required_title_or_content_terms": [
+      "software engineer"
+    ],
+    "near_locations": [
+      "Seattle",
+      "Bellevue",
+      "Redmond",
+      "Bothell",
+      "Shoreline"
+    ],
+    "base_salary_upper_bound_minimum": 200000,
+    "required_skill_terms": [
+      "backend",
+      "distributed systems",
+      "java",
+      "python",
+      "typescript",
+      "javascript",
+      "aws",
+      "lambda",
+      "dynamodb",
+      "api",
+      "service",
+      "data pipeline",
+      "llm",
+      "ai",
+      "machine learning"
+    ],
+    "preferred_terms": [
+      "ai",
+      "llm",
+      "machine learning",
+      "copilot",
+      "agent",
+      "generative"
+    ],
+    "preferred_glassdoor_rating_minimum": 4.0
+  },
+  "company_ratings": {
+    "Microsoft": 4.2
+  },
+  "sources": {
+    "microsoft": {
+      "enabled": true,
+      "queries": [
+        "software engineer ai backend",
+        "software engineer llm",
+        "software engineer distributed systems",
+        "software engineering backend"
+      ],
+      "locations": [
+        "Redmond, Washington, United States",
+        "Seattle, Washington, United States",
+        "Bellevue, Washington, United States"
+      ],
+      "max_pages_per_query": 2
+    },
+    "lead_file": {
+      "enabled": true,
+      "path": "configs/job-leads.json"
+    }
+  },
+  "browser": {
+    "profile_dir": ".job-agent/browser-profile",
+    "headless": false
+  },
+  "output": {
+    "state_dir": "var/job-agent",
+    "review_before_submit": true
+  }
+}

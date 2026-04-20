@@ -1,0 +1,10 @@
+README.md
+pyproject.toml
+src/jobagent/__init__.py
+src/jobagent/cli.py
+src/jobagent.egg-info/PKG-INFO
+src/jobagent.egg-info/SOURCES.txt
+src/jobagent.egg-info/dependency_links.txt
+src/jobagent.egg-info/entry_points.txt
+src/jobagent.egg-info/requires.txt
+src/jobagent.egg-info/top_level.txt

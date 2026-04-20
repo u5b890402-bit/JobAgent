@@ -1,0 +1,18 @@
+{
+  "jobs": [
+    {
+      "company": "Example Company",
+      "title": "Example Software Engineer - AI Backend",
+      "locations": [
+        "Seattle, WA, US"
+      ],
+      "url": "https://example.com/jobs/123",
+      "apply_url": "https://example.com/jobs/123/apply",
+      "content": "Paste or extract the job description here. Include salary text when available.",
+      "salary_upper": 230000,
+      "glassdoor_rating": 4.1,
+      "source": "manual-example",
+      "enabled": false
+    }
+  ]
+}
