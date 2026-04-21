@@ -24,14 +24,14 @@ _STEALTH_SCRIPT = "Object.defineProperty(navigator, 'webdriver', {get: () => und
 # Browser context
 # ---------------------------------------------------------------------------
 
-def browser_context(config: dict[str, Any], config_path: Path):
+def browser_context(config: Any, config_path: Path):
     root = config_path.resolve().parents[1]
-    profile_dir = resolve_path(config["browser"]["profile_dir"], base=root)
+    profile_dir = resolve_path(config.browser["profile_dir"], base=root)
     profile_dir.mkdir(parents=True, exist_ok=True)
     pw = sync_playwright().start()
     try:
         launch_kwargs: dict[str, Any] = {
-            "headless": bool(config["browser"].get("headless", False)),
+            "headless": bool(config.browser.get("headless", False)),
             "args": _STEALTH_ARGS,
             "ignore_default_args": ["--enable-automation"],
         }
@@ -102,7 +102,7 @@ def execute_actions(
                 page.locator(selector).first.click(timeout=2000)
                 filled.append(f"click:{selector}")
             elif kind == "upload":
-                path = act.get("path") or config["profile"].get("resume_path", "")
+                path = act.get("path") or config.profile.get("resume_path", "")
                 if path and Path(path).exists():
                     page.locator(selector).first.set_input_files(path, timeout=2000)
                     filled.append(f"upload:{selector}")
@@ -114,9 +114,9 @@ def execute_actions(
     return filled, skipped, False, "\n".join(errors)
 
 
-def llm_fill_loop(page: Any, config: dict[str, Any]) -> list[str]:
+def llm_fill_loop(page: Any, config: Any) -> list[str]:
     client, model = make_client(config)
-    profile = config["profile"]
+    profile = config.profile
     all_filled: list[str] = []
     error_context = ""
 

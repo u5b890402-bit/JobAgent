@@ -6,10 +6,10 @@ from pathlib import Path
 
 from jobagent.browser import browser_context, llm_fill_loop
 from jobagent.config import default_config_path, load_config
-from jobagent.models import AgentError
-from jobagent.evaluation import write_reports
-from jobagent.pipeline import scan_jobs
 from jobagent.constants import MICROSOFT_APPLY_URL
+from jobagent.evaluation import write_reports
+from jobagent.models import AgentError
+from jobagent.pipeline import scan_jobs
 
 
 def command_login(args: argparse.Namespace) -> int:
@@ -30,7 +30,7 @@ def command_login(args: argparse.Namespace) -> int:
 def command_apply(args: argparse.Namespace) -> int:
     config_path = Path(args.config)
     config = load_config(config_path)
-    if not config["output"].get("review_before_submit", True):
+    if not config.output.get("review_before_submit", True):
         raise AgentError("Refusing to apply because review_before_submit is not enabled.")
 
     apply_url = args.apply_url
@@ -59,21 +59,21 @@ def command_apply(args: argparse.Namespace) -> int:
 def command_scan(args: argparse.Namespace) -> int:
     config_path = Path(args.config)
     config = load_config(config_path)
-    jobs, issues = scan_jobs(config, config_path)
-    md_path, json_path = write_reports(jobs, issues, config, config_path)
-    print(f"Scanned {len(jobs)} jobs.")
+    results, issues = scan_jobs(config, config_path)
+    md_path, json_path = write_reports(results, issues, config, config_path)
+    print(f"Scanned {len(results)} jobs.")
     print(f"Report: {md_path}")
     print(f"JSON: {json_path}")
     if issues:
         print("Source issues:")
         for issue in issues:
             print(f"- {issue.source}: {issue.message}")
-    qualified = [job for job in jobs if job.status == "qualified"]
+    qualified = [r for r in results if r.status == "qualified"]
     if qualified:
         print("Qualified jobs:")
-        for job in qualified[:10]:
-            salary = f"${job.salary_upper:,}" if job.salary_upper else "unknown salary"
-            print(f"- {job.title} | {', '.join(job.locations)} | {salary} | {job.apply_url}")
+        for r in qualified[:10]:
+            salary = f"${r.salary_upper:,}" if r.salary_upper else "unknown salary"
+            print(f"- {r.job.title} | {', '.join(r.job.locations)} | {salary} | {r.job.apply_url}")
     else:
         print("No fully qualified jobs found. Check the report for roles needing salary/company review.")
     return 0

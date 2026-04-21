@@ -61,12 +61,12 @@ _SYSTEM_PROMPT = (
 )
 
 
-def make_client(config: dict[str, Any]) -> tuple[anthropic.Anthropic, str]:
+def make_client(config: Any) -> tuple[anthropic.Anthropic, str]:
     """Return (client, model) from env/config. Raises AgentError if no API key."""
-    api_key = os.environ.get("ANTHROPIC_API_KEY") or config.get("llm", {}).get("api_key", "")
+    api_key = os.environ.get("ANTHROPIC_API_KEY") or config.llm.get("api_key", "")
     if not api_key:
         raise AgentError("Set ANTHROPIC_API_KEY env var or config.llm.api_key for LLM form filling.")
-    model = config.get("llm", {}).get("model", LLM_DEFAULT_MODEL)
+    model = config.llm.get("model", LLM_DEFAULT_MODEL)
     return anthropic.Anthropic(api_key=api_key), model
 
 

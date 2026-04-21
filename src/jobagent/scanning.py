@@ -1,17 +1,24 @@
 from __future__ import annotations
 
+import datetime as dt
 import json
+import re
 import subprocess
 import time
 import urllib.parse
 import urllib.request
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from jobagent.config import resolve_path
-from jobagent.constants import MICROSOFT_JOB_PAGE, MICROSOFT_SEARCH_URL, USER_AGENT
-from jobagent.models import AgentError
+from jobagent.constants import MICROSOFT_APPLY_URL, MICROSOFT_JOB_PAGE, MICROSOFT_SEARCH_URL, USER_AGENT
+from jobagent.models import AgentError, RawJob, Source
 
+
+# ---------------------------------------------------------------------------
+# HTTP helpers
+# ---------------------------------------------------------------------------
 
 def http_get_text(url: str, *, timeout: int = 20) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -20,8 +27,6 @@ def http_get_text(url: str, *, timeout: int = 20) -> str:
             data = response.read()
         return data.decode("utf-8", errors="replace")
     except Exception as urllib_exc:
-        # Some macOS Python installs do not trust the same local certificate
-        # chain as system curl. Fall back to curl before declaring the source down.
         try:
             result = subprocess.run(
                 ["curl", "-fsSL", "--max-time", str(timeout), "-A", USER_AGENT, url],
@@ -47,22 +52,44 @@ def source_issue_message(source: str, exc: Exception) -> str:
     return f"{source} search failed: {text}"
 
 
-def fetch_microsoft_page_content(position_id: str) -> str:
-    """Fetch the public job page HTML for salary/skill enrichment. Returns raw text."""
-    url = MICROSOFT_JOB_PAGE.format(position_id=urllib.parse.quote(position_id))
+def _parse_ts(value: Any) -> str | None:
+    if not value:
+        return None
     try:
-        return http_get_text(url, timeout=20)
-    except Exception as exc:  # noqa: BLE001
-        return f"Unable to fetch public job page for enrichment: {exc}"
+        return dt.datetime.fromtimestamp(int(value), tz=dt.UTC).date().isoformat()
+    except (TypeError, ValueError, OSError):
+        return None
 
 
-def microsoft_search(config: dict[str, Any]) -> list[dict[str, Any]]:
-    """Query the Microsoft Careers API and return deduplicated raw position dicts."""
-    source_cfg = config["sources"]["microsoft"]
+# ---------------------------------------------------------------------------
+# Raw job fetching
+# ---------------------------------------------------------------------------
+
+def fetch_raw_job(job: RawJob) -> RawJob:
+    """Enrich a RawJob with full page content fetched from job.url.
+
+    Returns the job unchanged if content is already populated.
+    Future implementation: LLM-driven browser to extract structured details.
+    """
+    if job.content is not None:
+        return job
+    try:
+        content = http_get_text(job.url)
+    except Exception:
+        content = ""
+    return replace(job, content=content)
+
+
+# ---------------------------------------------------------------------------
+# Source fetchers
+# ---------------------------------------------------------------------------
+
+def microsoft_search(source: Source) -> list[RawJob]:
+    """Query the Microsoft Careers API and return deduplicated RawJob list."""
     positions: dict[str, dict[str, Any]] = {}
-    for query in source_cfg.get("queries", []):
-        for location in source_cfg.get("locations", []):
-            for page in range(int(source_cfg.get("max_pages_per_query", 1))):
+    for query in source.queries:
+        for location in source.locations:
+            for page in range(int(source.params.get("max_pages_per_query", 1))):
                 params = {
                     "domain": "microsoft.com",
                     "query": query,
@@ -75,18 +102,53 @@ def microsoft_search(config: dict[str, Any]) -> list[dict[str, Any]]:
                 for position in payload.get("data", {}).get("positions", []):
                     positions[str(position.get("id"))] = position
                 time.sleep(0.2)
-    return list(positions.values())
+
+    result = []
+    for pid, pos in positions.items():
+        locs = [str(item) for item in pos.get("standardizedLocations") or []]
+        result.append(RawJob(
+            url=MICROSOFT_JOB_PAGE.format(position_id=pid),
+            apply_url=MICROSOFT_APPLY_URL.format(position_id=pid),
+            source_name=source.name,
+            title=str(pos.get("name") or ""),
+            company="Microsoft",
+            locations=locs,
+            posted_at=_parse_ts(pos.get("postedTs")),
+            extra={"position_id": pid, "display_id": pos.get("displayJobId")},
+        ))
+    return result
 
 
-def lead_file_jobs(config: dict[str, Any], config_path: Path) -> list[dict[str, Any]]:
+def lead_file_jobs(source: Source, config_path: Path) -> list[RawJob]:
     """Read enabled entries from the manual job-leads JSON file."""
-    source_cfg = config.get("sources", {}).get("lead_file", {})
-    if not source_cfg.get("enabled", False):
+    if not source.path:
         return []
     root = config_path.resolve().parents[1]
-    lead_path = resolve_path(source_cfg.get("path", "configs/job-leads.json"), base=root)
+    lead_path = resolve_path(source.path, base=root)
     if not lead_path.exists():
         return []
     with lead_path.open("r", encoding="utf-8") as handle:
         payload = json.load(handle)
-    return [job for job in payload.get("jobs", []) if job.get("enabled", True)]
+
+    result = []
+    for entry in payload.get("jobs", []):
+        if not entry.get("enabled", True):
+            continue
+        company = str(entry.get("company") or "Unknown")
+        locs = list(entry.get("locations") or ([entry["location"]] if entry.get("location") else []))
+        pid = entry.get("id") or re.sub(r"[^a-zA-Z0-9]+", "-", f"{company}-{entry.get('title', '')}").strip("-").lower()
+        rating = entry.get("glassdoor_rating")
+        result.append(RawJob(
+            url=str(entry.get("url") or ""),
+            apply_url=entry.get("apply_url"),
+            source_name=source.name,
+            title=str(entry.get("title") or ""),
+            company=company,
+            locations=locs,
+            content=entry.get("content"),   # None if absent → fetch_raw_job will retrieve it
+            salary_lower=entry.get("salary_lower"),
+            salary_upper=entry.get("salary_upper"),
+            glassdoor_rating=float(rating) if rating is not None else None,
+            extra={"position_id": pid},
+        ))
+    return result

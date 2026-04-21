@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 
 class AgentError(RuntimeError):
@@ -8,28 +9,56 @@ class AgentError(RuntimeError):
 
 
 @dataclass(frozen=True)
-class Job:
-    source: str
-    company: str
-    title: str
-    position_id: str
-    display_id: str | None
-    locations: list[str]
+class Source:
+    kind: str       # "file" | "query"
+    name: str       # matches the config key, e.g. "microsoft", "lead_file"
+    enabled: bool
+    path: str | None = None                              # file sources
+    queries: list[str] = field(default_factory=list)    # query sources
+    locations: list[str] = field(default_factory=list)
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class RawJob:
     url: str
-    apply_url: str | None
-    posted_at: str | None
-    content: str
-    salary_lower: int | None
-    salary_upper: int | None
-    glassdoor_rating: float | None
-    ai_match: bool
-    skill_matches: list[str]
-    status: str
-    reasons: list[str]
+    source_name: str
+    apply_url: str | None = None
+    title: str | None = None
+    company: str | None = None
+    locations: list[str] = field(default_factory=list)
+    content: str | None = None          # None = not yet fetched
+    salary_lower: int | None = None
+    salary_upper: int | None = None
+    glassdoor_rating: float | None = None
+    posted_at: str | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class EvaluationResult:
+    job: RawJob
+    status: str     # "qualified" | "needs_review" | "rejected"
     score: int
+    reasons: list[str]
+    skill_matches: list[str]
+    ai_match: bool
+    salary_lower: int | None    # resolved: from RawJob or extracted from content
+    salary_upper: int | None
 
 
 @dataclass(frozen=True)
 class SourceIssue:
     source: str
     message: str
+
+
+@dataclass(frozen=True)
+class Config:
+    sources: list[Source]
+    criteria: dict[str, Any]
+    company_ratings: dict[str, float]
+    output: dict[str, Any]
+    browser: dict[str, Any]
+    llm: dict[str, Any]
+    profile: dict[str, Any]

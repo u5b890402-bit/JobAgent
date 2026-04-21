@@ -4,13 +4,11 @@ import datetime as dt
 import html
 import json
 import re
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from jobagent.config import resolve_path
-from jobagent.models import Job, SourceIssue
-from jobagent.constants import MICROSOFT_APPLY_URL, MICROSOFT_JOB_PAGE
+from jobagent.models import Config, EvaluationResult, RawJob, SourceIssue
 
 
 # ---------------------------------------------------------------------------
@@ -29,15 +27,6 @@ def clean_text(value: Any) -> str:
 
 def term_present(term: str, text: str) -> bool:
     return term.lower() in text.lower()
-
-
-def parse_posted_ts(value: Any) -> str | None:
-    if not value:
-        return None
-    try:
-        return dt.datetime.fromtimestamp(int(value), tz=dt.UTC).date().isoformat()
-    except (TypeError, ValueError, OSError):
-        return None
 
 
 def extract_salary_range(text: str) -> tuple[int | None, int | None]:
@@ -63,11 +52,11 @@ def extract_salary_range(text: str) -> tuple[int | None, int | None]:
     return min(plausible), max(plausible)
 
 
-def salary_range_text(job: Job) -> str:
-    if job.salary_lower and job.salary_upper and job.salary_lower != job.salary_upper:
-        return f"${job.salary_lower:,} - ${job.salary_upper:,}"
-    if job.salary_upper:
-        return f"up to ${job.salary_upper:,}"
+def salary_range_text(salary_lower: int | None, salary_upper: int | None) -> str:
+    if salary_lower and salary_upper and salary_lower != salary_upper:
+        return f"${salary_lower:,} - ${salary_upper:,}"
+    if salary_upper:
+        return f"up to ${salary_upper:,}"
     return "unknown"
 
 
@@ -75,26 +64,24 @@ def salary_range_text(job: Job) -> str:
 # Evaluation
 # ---------------------------------------------------------------------------
 
-def evaluate_job(
-    *,
-    source: str,
-    company: str,
-    raw: dict[str, Any],
-    content: str,
-    config: dict[str, Any],
-) -> Job:
-    criteria = config["criteria"]
-    company_ratings = config.get("company_ratings", {})
-    title = clean_text(raw.get("name") or raw.get("title"))
-    position_id = str(raw.get("id") or raw.get("position_id") or "")
-    display_id = raw.get("displayJobId") or raw.get("display_id")
-    locations = [clean_text(item) for item in raw.get("standardizedLocations") or raw.get("locations") or []]
-    if not locations and raw.get("location"):
-        locations = [clean_text(raw["location"])]
+def evaluate_job(raw: RawJob, config: Config) -> EvaluationResult:
+    criteria = config.criteria
+    title = clean_text(raw.title)
+    locations = [clean_text(loc) for loc in raw.locations]
+    content = clean_text(raw.content)
+    combined = " ".join([title, " ".join(locations), content])
 
-    combined = " ".join([title, " ".join(locations), clean_text(content)])
-    salary_lower, salary_upper = extract_salary_range(combined)
-    rating = company_ratings.get(company)
+    # Salary: prefer pre-populated values, fall back to extraction from content
+    salary_lower = raw.salary_lower
+    salary_upper = raw.salary_upper
+    if salary_lower is None and salary_upper is None:
+        salary_lower, salary_upper = extract_salary_range(combined)
+
+    # Glassdoor rating: prefer pre-populated, fall back to config lookup
+    rating = raw.glassdoor_rating
+    if rating is None and raw.company:
+        rating = config.company_ratings.get(raw.company)
+
     skill_matches = [term for term in criteria["required_skill_terms"] if term_present(term, combined)]
     ai_match = any(term_present(term, combined) for term in criteria["preferred_terms"])
 
@@ -148,90 +135,42 @@ def evaluate_job(
     else:
         status = "qualified"
 
-    return Job(
-        source=source,
-        company=company,
-        title=title,
-        position_id=position_id,
-        display_id=str(display_id) if display_id else None,
-        locations=locations,
-        url=MICROSOFT_JOB_PAGE.format(position_id=position_id) if source == "microsoft" else str(raw.get("url", "")),
-        apply_url=MICROSOFT_APPLY_URL.format(position_id=position_id) if source == "microsoft" else raw.get("apply_url"),
-        posted_at=parse_posted_ts(raw.get("postedTs")),
-        content=clean_text(content),
+    return EvaluationResult(
+        job=raw,
+        status=status,
+        score=score,
+        reasons=reasons,
+        skill_matches=skill_matches,
+        ai_match=ai_match,
         salary_lower=salary_lower,
         salary_upper=salary_upper,
-        glassdoor_rating=rating,
-        ai_match=ai_match,
-        skill_matches=skill_matches,
-        status=status,
-        reasons=reasons,
-        score=score,
     )
-
-
-def evaluate_lead_file_job(raw: dict[str, Any], config: dict[str, Any]) -> Job:
-    company = clean_text(raw.get("company") or "Unknown")
-    content = clean_text(raw.get("content") or raw)
-    raw_for_eval = {
-        "id": raw.get("id") or re.sub(r"[^a-zA-Z0-9]+", "-", f"{company}-{raw.get('title', '')}").strip("-").lower(),
-        "title": raw.get("title"),
-        "locations": raw.get("locations") or ([raw["location"]] if raw.get("location") else []),
-        "url": raw.get("url"),
-        "apply_url": raw.get("apply_url"),
-    }
-    job = evaluate_job(
-        source=clean_text(raw.get("source") or "lead_file"),
-        company=company,
-        raw=raw_for_eval,
-        content=content,
-        config=config,
-    )
-    salary_lower = raw.get("salary_lower")
-    salary_upper = raw.get("salary_upper")
-    rating = raw.get("glassdoor_rating")
-    if salary_lower is not None or salary_upper is not None or rating is not None:
-        salary_text = ""
-        if salary_lower is not None and salary_upper is not None:
-            salary_text = f"salary ${salary_lower} - ${salary_upper}"
-        elif salary_upper is not None:
-            salary_text = f"salary ${salary_upper}"
-        patched_config = json.loads(json.dumps(config))
-        if rating is not None:
-            patched_config.setdefault("company_ratings", {})[company] = float(rating)
-        job = evaluate_job(
-            source=clean_text(raw.get("source") or "lead_file"),
-            company=company,
-            raw=raw_for_eval,
-            content=" ".join([content, salary_text]),
-            config=patched_config,
-        )
-    return replace(job, url=raw.get("url") or job.url, apply_url=raw.get("apply_url") or job.apply_url)
 
 
 # ---------------------------------------------------------------------------
 # Reporting
 # ---------------------------------------------------------------------------
 
-def job_to_dict(job: Job) -> dict[str, Any]:
+def result_to_dict(result: EvaluationResult) -> dict[str, Any]:
+    job = result.job
     return {
-        "source": job.source,
+        "source": job.source_name,
         "company": job.company,
         "title": job.title,
-        "position_id": job.position_id,
-        "display_id": job.display_id,
+        "position_id": job.extra.get("position_id"),
+        "display_id": job.extra.get("display_id"),
         "locations": job.locations,
         "url": job.url,
         "apply_url": job.apply_url,
         "posted_at": job.posted_at,
-        "salary_lower": job.salary_lower,
-        "salary_upper": job.salary_upper,
+        "salary_lower": result.salary_lower,
+        "salary_upper": result.salary_upper,
         "glassdoor_rating": job.glassdoor_rating,
-        "ai_match": job.ai_match,
-        "skill_matches": job.skill_matches,
-        "status": job.status,
-        "reasons": job.reasons,
-        "score": job.score,
+        "ai_match": result.ai_match,
+        "skill_matches": result.skill_matches,
+        "status": result.status,
+        "reasons": result.reasons,
+        "score": result.score,
     }
 
 
@@ -246,9 +185,14 @@ def _markdown_escape_cell(text: Any) -> str:
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
-def write_reports(jobs: list[Job], issues: list[SourceIssue], config: dict[str, Any], config_path: Path) -> tuple[Path, Path]:
+def write_reports(
+    results: list[EvaluationResult],
+    issues: list[SourceIssue],
+    config: Config,
+    config_path: Path,
+) -> tuple[Path, Path]:
     root = config_path.resolve().parents[1]
-    state_dir = resolve_path(config["output"]["state_dir"], base=root)
+    state_dir = resolve_path(config.output["state_dir"], base=root)
     report_dir = state_dir / "reports"
     review_dir = state_dir / "review-packets"
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -260,24 +204,25 @@ def write_reports(jobs: list[Job], issues: list[SourceIssue], config: dict[str, 
 
     payload = {
         "generated_at": dt.datetime.now(dt.UTC).isoformat(),
-        "review_before_submit": bool(config["output"].get("review_before_submit", True)),
+        "review_before_submit": bool(config.output.get("review_before_submit", True)),
         "source_issues": [issue.__dict__ for issue in issues],
-        "jobs": [job_to_dict(job) for job in jobs],
+        "jobs": [result_to_dict(r) for r in results],
     }
     json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
-    qualified = [job for job in jobs if job.status == "qualified"]
-    needs_review = [job for job in jobs if job.status == "needs_review"]
-    rejected = [job for job in jobs if job.status == "rejected"]
+    qualified = [r for r in results if r.status == "qualified"]
+    needs_review = [r for r in results if r.status == "needs_review"]
+    rejected = [r for r in results if r.status == "rejected"]
 
     anchor_counts: dict[str, int] = {}
-    job_anchors: dict[tuple[str, str, str], str] = {}
-    for job in jobs:
-        base_anchor = _markdown_anchor(job.title or job.position_id or "job")
+    result_anchors: dict[int, str] = {}
+    for idx, result in enumerate(results):
+        base_anchor = _markdown_anchor(result.job.title or result.job.extra.get("position_id") or "job")
         count = anchor_counts.get(base_anchor, 0)
         anchor_counts[base_anchor] = count + 1
-        anchor = base_anchor if count == 0 else f"{base_anchor}-{count}"
-        job_anchors[(job.source, job.position_id, job.title)] = anchor
+        result_anchors[idx] = base_anchor if count == 0 else f"{base_anchor}-{count}"
+
+    result_index = {id(r): i for i, r in enumerate(results)}
 
     lines = [
         "# Job Scan Report", "",
@@ -287,22 +232,21 @@ def write_reports(jobs: list[Job], issues: list[SourceIssue], config: dict[str, 
         f"Needs review: {len(needs_review)}",
         f"Rejected: {len(rejected)}", "",
         "## Summary", "",
-        "| Company name | Job title | Location | Status | Score | Salary range | AI match |",
+        "| Company | Job title | Location | Status | Score | Salary range | AI match |",
         "| --- | --- | --- | --- | ---: | --- | --- |",
     ]
-    if jobs:
-        for job in jobs:
-            anchor = job_anchors[(job.source, job.position_id, job.title)]
-            lines.append(
-                "| "
-                f"{_markdown_escape_cell(job.company)} | "
-                f"[{_markdown_escape_cell(job.title)}](#{anchor}) | "
-                f"{_markdown_escape_cell(', '.join(job.locations) or 'unknown')} | "
-                f"{job.status} | {job.score} | "
-                f"{salary_range_text(job)} | "
-                f"{'yes' if job.ai_match else 'no'} |"
-            )
-    else:
+    for result in results:
+        anchor = result_anchors[result_index[id(result)]]
+        lines.append(
+            "| "
+            f"{_markdown_escape_cell(result.job.company)} | "
+            f"[{_markdown_escape_cell(result.job.title)}](#{anchor}) | "
+            f"{_markdown_escape_cell(', '.join(result.job.locations) or 'unknown')} | "
+            f"{result.status} | {result.score} | "
+            f"{salary_range_text(result.salary_lower, result.salary_upper)} | "
+            f"{'yes' if result.ai_match else 'no'} |"
+        )
+    if not results:
         lines.append("| None | None |  |  |  |  |  |")
     lines.append("")
 
@@ -317,27 +261,29 @@ def write_reports(jobs: list[Job], issues: list[SourceIssue], config: dict[str, 
         if not items:
             lines.extend(["None.", ""])
             continue
-        for job in items:
-            salary = f"${job.salary_upper:,}" if job.salary_upper else "unknown"
-            anchor = job_anchors[(job.source, job.position_id, job.title)]
+        for result in items:
+            anchor = result_anchors[result_index[id(result)]]
+            salary = f"${result.salary_upper:,}" if result.salary_upper else "unknown"
             lines.extend([
-                f'### <a id="{anchor}"></a>{job.title}',
-                f"- Company: {job.company}",
-                f"- Location: {', '.join(job.locations) or 'unknown'}",
+                f'### <a id="{anchor}"></a>{result.job.title}',
+                f"- Company: {result.job.company}",
+                f"- Location: {', '.join(result.job.locations) or 'unknown'}",
                 f"- Salary upper bound: {salary}",
-                f"- AI match: {'yes' if job.ai_match else 'no'}",
-                f"- Score: {job.score}",
-                f"- Job URL: {job.url}",
-                f"- Apply URL: {job.apply_url or 'unknown'}",
+                f"- AI match: {'yes' if result.ai_match else 'no'}",
+                f"- Score: {result.score}",
+                f"- Job URL: {result.job.url}",
+                f"- Apply URL: {result.job.apply_url or 'unknown'}",
                 "- Reasons:",
             ])
-            lines.extend([f"  - {reason}" for reason in job.reasons])
+            lines.extend([f"  - {reason}" for reason in result.reasons])
             lines.append("")
-            if job.status == "qualified":
-                packet_path = review_dir / f"{job.company.lower()}-{job.position_id}.json"
+            if result.status == "qualified":
+                pid = result.job.extra.get("position_id", "unknown")
+                company_slug = (result.job.company or "unknown").lower()
+                packet_path = review_dir / f"{company_slug}-{pid}.json"
                 packet = {
-                    "job": job_to_dict(job),
-                    "profile": config["profile"],
+                    "job": result_to_dict(result),
+                    "profile": config.profile,
                     "instruction": "Review this packet before submitting. The agent must not submit automatically.",
                 }
                 packet_path.write_text(json.dumps(packet, indent=2), encoding="utf-8")
