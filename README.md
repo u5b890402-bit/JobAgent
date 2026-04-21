@@ -27,16 +27,9 @@ From this directory:
 
 ```bash
 python3 -m pip install -e .
-```
-
-For browser automation commands (`login` and `apply`):
-
-```bash
-python3 -m pip install -e '.[browser]'
 python3 -m playwright install chromium
+export ANTHROPIC_API_KEY=sk-ant-...
 ```
-
-The `scan` and `daily` commands use only the Python standard library.
 
 ## Commands
 
@@ -67,7 +60,54 @@ Open a Microsoft application for review and safe prefill:
 PYTHONPATH=src python3 -m jobagent.cli apply --position-id 1970393556859304
 ```
 
-The `apply` command opens the application page with the persistent browser profile, attempts conservative field fills and resume upload, and then pauses for human review. It does not click submit.
+The `apply` command opens the application page with the persistent browser profile, uses an LLM to read the page and fill fields from the candidate profile, then pauses for human review. It does not click submit.
+
+## Codebase Structure
+
+```
+src/jobagent/
+├── constants.py  — shared URL templates and HTTP user-agent string
+├── models.py     — AgentError, Job, SourceIssue dataclasses
+├── config.py     — project_root, load_config, resolve_path
+├── scanning.py   — HTTP helpers and source fetching (Microsoft API, lead file)
+├── evaluation.py — text utilities, job scoring, and report writing
+├── pipeline.py   — scan_jobs orchestration (ties scanning + evaluation together)
+├── llm.py        — Anthropic client, tool schema, system prompt, ask_llm_for_actions
+├── browser.py    — Playwright browser context and LLM-driven form-filling loop
+└── cli.py        — argument parsing and command dispatch (thin)
+```
+
+Dependencies flow in one direction:
+
+```
+constants ← models ← config ← scanning ← evaluation ← pipeline ← cli
+                                                                  ↑
+                               llm ← browser ──────────────────────
+```
+
+### constants.py
+
+URL templates for Microsoft Careers search, job pages, and apply links, plus the shared HTTP user-agent string. No imports from other jobagent modules — safe to import from anywhere.
+
+### scanning.py
+
+Fetches raw job data from all configured sources: the Microsoft Careers search API and the manual `job-leads.json` file. Returns raw dicts; no evaluation logic.
+
+### evaluation.py
+
+Scores and classifies each raw job against the criteria in `job-agent.json` (title, location, salary, skills, Glassdoor rating) and writes the Markdown and JSON reports. No pipeline, browser, or LLM dependencies.
+
+### pipeline.py
+
+Ties scanning and evaluation together: calls each source fetcher, evaluates every result, and returns a sorted `(jobs, issues)` pair. The intended replacement point when scanning or evaluation switches to an LLM-based implementation.
+
+### llm.py
+
+All Anthropic API interaction: client construction, the `fill_form` tool schema, the system prompt, and `ask_llm_for_actions`. Swap this file to change the model or provider without touching browser logic.
+
+### browser.py
+
+Manages a persistent, stealth-mode Chrome profile via Playwright. The `apply` command drives an agentic loop: each iteration captures the page's ARIA snapshot and a screenshot, sends both to the LLM via `llm.py`, and executes the structured action list the model returns (`fill`, `select`, `click`, `upload`). The loop continues until the model signals `done` or `needs_human`.
 
 ## State
 

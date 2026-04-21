@@ -7,10 +7,10 @@ name = "jobagent"
 version = "0.1.0"
 description = "Local review-before-submit job search and application agent"
 requires-python = ">=3.11"
-
-[project.optional-dependencies]
-browser = ["playwright>=1.45"]
-llm = ["anthropic>=0.40"]
+dependencies = [
+    "anthropic>=0.40",
+    "playwright>=1.45",
+]
 
 [project.scripts]
 jobagent = "jobagent.cli:main"
