@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
 import html
 import json
+import os
 import re
 import subprocess
 import sys
@@ -19,6 +21,57 @@ MICROSOFT_SEARCH_URL = "https://apply.careers.microsoft.com/api/pcsx/search"
 MICROSOFT_JOB_PAGE = "https://jobs.careers.microsoft.com/global/en/job/{position_id}"
 MICROSOFT_APPLY_URL = "https://apply.careers.microsoft.com/careers/apply?pid={position_id}"
 USER_AGENT = "Mozilla/5.0 jobagent/0.1 (+local review-before-submit automation)"
+
+LLM_DEFAULT_MODEL = "claude-sonnet-4-6"
+LLM_MAX_ITERATIONS = 12
+
+_FILL_TOOL: dict[str, Any] = {
+    "name": "fill_form",
+    "description": (
+        "Submit the ordered list of UI actions to take on the current application page. "
+        "Execute only safe, non-submitting actions. Use 'done' when all fillable fields "
+        "are complete. Use 'needs_human' for fields requiring personal judgment."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "actions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "action": {
+                            "type": "string",
+                            "enum": ["fill", "select", "click", "upload", "skip", "done", "needs_human"],
+                        },
+                        "selector": {"type": "string", "description": "CSS selector for the target element"},
+                        "value": {"type": "string", "description": "Text value to fill or exact option label to select"},
+                        "path": {"type": "string", "description": "File path for upload actions"},
+                        "field": {"type": "string", "description": "Field name for skip actions"},
+                        "reason": {"type": "string", "description": "Reason for skip or needs_human"},
+                        "summary": {"type": "string", "description": "Summary of what was filled for done actions"},
+                    },
+                    "required": ["action"],
+                },
+            }
+        },
+        "required": ["actions"],
+    },
+}
+
+_SYSTEM_PROMPT = (
+    "You are filling a job application form on behalf of a candidate. "
+    "You receive the page's ARIA accessibility snapshot and a screenshot of the current state.\n"
+    "Use the fill_form tool to specify the exact UI actions to take.\n\n"
+    "Rules:\n"
+    "- NEVER click submit, apply, save, or any button that would send the application or advance past the current page.\n"
+    "- Fill only fields that map clearly to the candidate profile. Skip anything uncertain.\n"
+    "- For select/dropdown elements use the exact visible option text as the value.\n"
+    "- For file inputs use the resume path from the candidate profile.\n"
+    "- Return action 'done' when the visible fields are filled or you can make no further progress.\n"
+    "- Return action 'needs_human' for fields requiring personal judgment: cover letters, salary expectations, open-ended essays, or anything sensitive.\n"
+    "- Target interactive elements with precise CSS selectors (prefer id, then name attribute, then label-for association)."
+)
 
 
 class AgentError(RuntimeError):
@@ -215,11 +268,17 @@ def evaluate_lead_file_job(raw: dict[str, Any], config: dict[str, Any]) -> Job:
         "apply_url": raw.get("apply_url"),
     }
     job = evaluate_job(source=clean_text(raw.get("source") or "lead_file"), company=company, raw=raw_for_eval, content=content, config=config)
+    salary_lower = raw.get("salary_lower")
     salary_upper = raw.get("salary_upper")
     rating = raw.get("glassdoor_rating")
-    if salary_upper is not None or rating is not None:
+    if salary_lower is not None or salary_upper is not None or rating is not None:
         patched_raw = {**raw_for_eval}
-        patched_content = " ".join([content, f"salary ${salary_upper}" if salary_upper else ""])
+        salary_text = ""
+        if salary_lower is not None and salary_upper is not None:
+            salary_text = f"salary ${salary_lower} - ${salary_upper}"
+        elif salary_upper is not None:
+            salary_text = f"salary ${salary_upper}"
+        patched_content = " ".join([content, salary_text])
         patched_config = json.loads(json.dumps(config))
         if rating is not None:
             patched_config.setdefault("company_ratings", {})[company] = float(rating)
@@ -491,6 +550,141 @@ def write_reports(jobs: list[Job], issues: list[SourceIssue], config: dict[str, 
     return md_path, json_path
 
 
+def require_anthropic() -> Any:
+    try:
+        import anthropic as _anthropic
+        return _anthropic
+    except ModuleNotFoundError as exc:
+        raise AgentError(
+            "Anthropic SDK is not installed. Run: pip install -e '.[llm]'"
+        ) from exc
+
+
+def capture_page_state(page: Any) -> tuple[str, str]:
+    """Returns (aria_snapshot_text, screenshot_base64_jpeg)."""
+    try:
+        aria = page.locator("body").aria_snapshot()
+    except Exception:
+        try:
+            snap = page.accessibility.snapshot()
+            aria = json.dumps(snap, indent=2)
+        except Exception:
+            aria = "(accessibility snapshot unavailable)"
+    screenshot_bytes = page.screenshot(type="jpeg", quality=60, full_page=False)
+    return aria, base64.standard_b64encode(screenshot_bytes).decode()
+
+
+def ask_llm_for_actions(
+    aria: str,
+    screenshot_b64: str,
+    profile: dict[str, Any],
+    error_context: str,
+    client: Any,
+    model: str,
+) -> list[dict[str, Any]]:
+    user_parts: list[Any] = []
+    if error_context:
+        user_parts.append({
+            "type": "text",
+            "text": f"Errors from previous actions (adjust selectors accordingly):\n{error_context}\n",
+        })
+    user_parts.extend([
+        {
+            "type": "text",
+            "text": (
+                f"Candidate profile:\n{json.dumps(profile, indent=2)}\n\n"
+                f"ARIA accessibility snapshot:\n{aria}"
+            ),
+        },
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": screenshot_b64}},
+        {"type": "text", "text": "Fill the visible form fields using the fill_form tool."},
+    ])
+    response = client.messages.create(
+        model=model,
+        max_tokens=2048,
+        system=[{"type": "text", "text": _SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
+        tools=[_FILL_TOOL],
+        tool_choice={"type": "tool", "name": "fill_form"},
+        messages=[{"role": "user", "content": user_parts}],
+    )
+    for block in response.content:
+        if block.type == "tool_use" and block.name == "fill_form":
+            return block.input.get("actions", [])
+    return [{"action": "done", "summary": "No tool call in response"}]
+
+
+def execute_actions(
+    page: Any,
+    actions: list[dict[str, Any]],
+    config: dict[str, Any],
+) -> tuple[list[str], list[str], bool, str]:
+    """Returns (filled, skipped, should_stop, stop_or_error_msg)."""
+    _, PlaywrightTimeoutError = require_playwright()
+    filled: list[str] = []
+    skipped: list[str] = []
+    errors: list[str] = []
+
+    for act in actions:
+        kind = act.get("action")
+        if kind in ("done", "needs_human"):
+            reason = act.get("reason") or act.get("summary") or ""
+            return filled, skipped, True, f"{kind}: {reason}"
+        if kind == "skip":
+            skipped.append(f"{act.get('field', '?')}: {act.get('reason', '')}")
+            continue
+        selector = act.get("selector", "")
+        value = act.get("value", "")
+        try:
+            if kind == "fill":
+                page.locator(selector).first.fill(value, timeout=2000)
+                filled.append(f"{selector}={value[:40]}")
+            elif kind == "select":
+                page.locator(selector).first.select_option(label=value, timeout=2000)
+                filled.append(f"{selector}={value}")
+            elif kind == "click":
+                page.locator(selector).first.click(timeout=2000)
+                filled.append(f"click:{selector}")
+            elif kind == "upload":
+                path = act.get("path") or config["profile"].get("resume_path", "")
+                if path and Path(path).exists():
+                    page.locator(selector).first.set_input_files(path, timeout=2000)
+                    filled.append(f"upload:{selector}")
+        except PlaywrightTimeoutError:
+            errors.append(f"Timeout: {kind} {selector!r}")
+        except Exception as exc:
+            errors.append(f"Error on {kind} {selector!r}: {exc}")
+
+    return filled, skipped, False, "\n".join(errors)
+
+
+def llm_fill_loop(page: Any, config: dict[str, Any]) -> list[str]:
+    anthropic_mod = require_anthropic()
+    api_key = os.environ.get("ANTHROPIC_API_KEY") or config.get("llm", {}).get("api_key", "")
+    if not api_key:
+        raise AgentError("Set ANTHROPIC_API_KEY env var or config.llm.api_key for LLM form filling.")
+    model = config.get("llm", {}).get("model", LLM_DEFAULT_MODEL)
+    client = anthropic_mod.Anthropic(api_key=api_key)
+    profile = config["profile"]
+    all_filled: list[str] = []
+    error_context = ""
+
+    for _ in range(LLM_MAX_ITERATIONS):
+        page.wait_for_timeout(800)
+        aria, screenshot_b64 = capture_page_state(page)
+        actions = ask_llm_for_actions(aria, screenshot_b64, profile, error_context, client, model)
+        filled, skipped, stop, msg = execute_actions(page, actions, config)
+        all_filled.extend(filled)
+        if stop:
+            label = "paused — human input needed" if msg.startswith("needs_human") else "done"
+            print(f"LLM filler {label}: {msg}")
+            break
+        error_context = msg
+        if not filled and not skipped:
+            break
+
+    return all_filled
+
+
 def require_playwright() -> Any:
     try:
         from playwright.sync_api import TimeoutError as PlaywrightTimeoutError  # type: ignore
@@ -556,66 +750,6 @@ def command_login(args: argparse.Namespace) -> int:
     return 0
 
 
-def select_by_text(page: Any, pattern: str) -> bool:
-    _, PlaywrightTimeoutError = require_playwright()
-    try:
-        page.get_by_text(re.compile(pattern, re.IGNORECASE)).first.click(timeout=1500)
-        return True
-    except PlaywrightTimeoutError:
-        return False
-    except Exception:
-        return False
-
-
-def fill_common_fields(page: Any, config: dict[str, Any]) -> list[str]:
-    _, PlaywrightTimeoutError = require_playwright()
-    profile = config["profile"]
-    filled: list[str] = []
-
-    field_map = {
-        "First name": "Li-An",
-        "Last name": "Ding",
-        "Preferred name": profile.get("preferred_name", ""),
-        "Email": profile.get("email", ""),
-        "Phone": profile.get("phone", ""),
-        "LinkedIn": profile.get("linkedin", ""),
-        "Address": profile.get("address", ""),
-    }
-    for label, value in field_map.items():
-        if not value:
-            continue
-        try:
-            page.get_by_label(re.compile(label, re.IGNORECASE)).fill(value, timeout=1200)
-            filled.append(label)
-        except PlaywrightTimeoutError:
-            continue
-        except Exception:
-            continue
-
-    resume_path = Path(profile["resume_path"])
-    if resume_path.exists():
-        try:
-            page.locator("input[type='file']").first.set_input_files(str(resume_path), timeout=2000)
-            filled.append("resume upload")
-        except Exception:
-            pass
-
-    if profile.get("needs_visa_sponsorship") is False:
-        if select_by_text(page, r"\bNo\b"):
-            filled.append("visible No option")
-
-    # Demographic answers are site-specific. Prefer selecting exact visible values only.
-    for pattern, label in (
-        (r"not a veteran|I am not a veteran", "not veteran"),
-        (r"\bmale\b", "male"),
-        (r"Chinese", "Chinese"),
-        (r"do not wish to answer|prefer not to answer", "prefer not to answer"),
-    ):
-        if select_by_text(page, pattern):
-            filled.append(label)
-    return filled
-
-
 def command_apply(args: argparse.Namespace) -> int:
     config_path = Path(args.config)
     config = load_config(config_path)
@@ -633,9 +767,9 @@ def command_apply(args: argparse.Namespace) -> int:
         page = context.pages[0] if context.pages else context.new_page()
         page.goto(apply_url, wait_until="domcontentloaded")
         page.wait_for_timeout(3000)
-        filled = fill_common_fields(page, config)
+        filled = llm_fill_loop(page, config)
         print(f"Opened application: {apply_url}")
-        print(f"Attempted safe field fills: {', '.join(filled) if filled else 'none'}")
+        print(f"LLM-filled fields: {', '.join(filled) if filled else 'none'}")
         print("Review the application in the browser. This command will not submit it.")
         print("Press Enter here when you are done reviewing or want to close the browser context.")
         input()

@@ -1,3 +1,6 @@
 
 [browser]
 playwright>=1.45
+
+[llm]
+anthropic>=0.40
