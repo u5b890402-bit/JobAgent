@@ -41,11 +41,12 @@ def _parse_sources(sources_raw: dict[str, Any]) -> list[Source]:
                 path=cfg["path"],
             ))
         else:
-            skip = {"enabled", "queries", "locations"}
+            skip = {"enabled", "search_url", "queries", "locations"}
             result.append(Source(
                 kind="query",
                 name=name,
                 enabled=enabled,
+                search_url=cfg.get("search_url"),
                 queries=list(cfg.get("queries", [])),
                 locations=list(cfg.get("locations", [])),
                 params={k: v for k, v in cfg.items() if k not in skip},

@@ -14,6 +14,7 @@ class Source:
     name: str       # matches the config key, e.g. "microsoft", "lead_file"
     enabled: bool
     path: str | None = None                              # file sources
+    search_url: str | None = None                        # query sources
     queries: list[str] = field(default_factory=list)    # query sources
     locations: list[str] = field(default_factory=list)
     params: dict[str, Any] = field(default_factory=dict)
@@ -45,6 +46,20 @@ class EvaluationResult:
     ai_match: bool
     salary_lower: int | None    # resolved: from RawJob or extracted from content
     salary_upper: int | None
+
+
+@dataclass
+class Perception:
+    page_url: str
+    summary: str = ""   # ≤300-word LLM summary of what was visible on the page
+
+
+@dataclass
+class Action:
+    next_action: str            # "click" | "scroll_down" | "fill" | "done"
+    selector: str | None = None
+    value: str | None = None
+    description: str = ""      # what was collected or extracted in this step
 
 
 @dataclass(frozen=True)

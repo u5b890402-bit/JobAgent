@@ -2,15 +2,18 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
+import re
 from pathlib import Path
 from typing import Any
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, Page
 
 from jobagent.config import resolve_path
 from jobagent.llm import LLM_MAX_ITERATIONS, ask_llm_for_actions, make_client
 
+log = logging.getLogger(__name__)
 
 _STEALTH_ARGS = [
     "--disable-blink-features=AutomationControlled",
@@ -57,7 +60,7 @@ def browser_context(config: Any, config_path: Path):
 # LLM form-filling loop
 # ---------------------------------------------------------------------------
 
-def capture_page_state(page: Any) -> tuple[str, str]:
+def capture_page_state(page: Page) -> tuple[str, str]:
     """Returns (aria_snapshot_text, screenshot_base64_jpeg)."""
     try:
         aria = page.locator("body").aria_snapshot()
@@ -72,7 +75,7 @@ def capture_page_state(page: Any) -> tuple[str, str]:
 
 
 def execute_actions(
-    page: Any,
+    page: Page,
     actions: list[dict[str, Any]],
     config: dict[str, Any],
 ) -> tuple[list[str], list[str], bool, str]:
@@ -114,7 +117,47 @@ def execute_actions(
     return filled, skipped, False, "\n".join(errors)
 
 
-def llm_fill_loop(page: Any, config: Any) -> list[str]:
+_ARIA_ROLE_SELECTOR_RE = re.compile(r'^(\w+)\[aria-label=\\?["\'](.+?)\\?["\']\](?::nth-of-type\((\d+)\))?')
+
+
+def _resolve_locator(page: Page, selector: str):
+    """Return a Playwright locator for selector.
+
+    When the model writes ``tag[aria-label="..."]:nth-of-type(N)`` (a pattern
+    that breaks on elements with ``role="tag"`` but a different HTML tag),
+    translate it to ``get_by_role(tag, name=...).nth(N-1)`` instead.
+    """
+    m = _ARIA_ROLE_SELECTOR_RE.match(selector)
+    if m:
+        role, name, nth_str = m.group(1), m.group(2), m.group(3)
+        loc = page.get_by_role(role, name=name)  # type: ignore[arg-type]
+        return loc.nth(int(nth_str) - 1) if nth_str else loc.first
+    return page.locator(selector).first
+
+
+def execute_scan_action(page: Page, action: str, selector: str | None, value: str | None) -> bool:
+    """Execute one scan-loop browser action. Returns True if the loop should stop."""
+    try:
+        if action == "done":
+            return True
+        if action == "click" and selector:
+            _resolve_locator(page, selector).click(timeout=10000)
+            page.wait_for_load_state("domcontentloaded", timeout=10000)
+        elif action == "fill" and selector:
+            page.locator(selector).first.fill(value or "", timeout=3000)
+            page.keyboard.press("Enter")
+            page.wait_for_load_state("domcontentloaded", timeout=10000)
+        elif action == "scroll_down":
+            page.evaluate("window.scrollBy(0, window.innerHeight)")
+        elif action == "go_back":
+            page.go_back(wait_until="domcontentloaded", timeout=10000)
+        return False
+    except Exception as exc:
+        logging.exception("Exception executing action %r %r", action, selector, exc_info=exc)
+        return True
+
+
+def llm_fill_loop(page: Page, config: Any) -> list[str]:
     client, model = make_client(config)
     profile = config.profile
     all_filled: list[str] = []

@@ -13,6 +13,132 @@
       "glassdoor_rating": 4.1,
       "source": "manual-example",
       "enabled": false
+    },
+    {
+      "id": "glassdoor-1010106540550",
+      "company": "Google",
+      "title": "Staff Software Engineer, Google Cloud Agentic AI",
+      "locations": [
+        "Seattle, WA, US"
+      ],
+      "url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010106540550",
+      "apply_url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010106540550",
+      "content": "Gmail Glassdoor alert from 2026-04-21. Staff Software Engineer, Google Cloud Agentic AI in Seattle, WA. Salary range $207K - $300K employer estimate. AI, agentic AI, Google Cloud, software engineering.",
+      "salary_lower": 207000,
+      "salary_upper": 300000,
+      "glassdoor_rating": 4.4,
+      "source": "gmail-glassdoor",
+      "enabled": true
+    },
+    {
+      "id": "glassdoor-1010106436702",
+      "company": "Apple",
+      "title": "Senior Software Engineer - Compute",
+      "locations": [
+        "Seattle, WA, US"
+      ],
+      "url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010106436702",
+      "apply_url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010106436702",
+      "content": "Gmail Glassdoor alert from 2026-04-21. Senior Software Engineer - Compute at Apple in Seattle, WA. Salary range $172K - $302K employer estimate. Software engineer, compute systems, backend services.",
+      "salary_lower": 172000,
+      "salary_upper": 302000,
+      "glassdoor_rating": 4.2,
+      "source": "gmail-glassdoor",
+      "enabled": true
+    },
+    {
+      "id": "glassdoor-1010106436709",
+      "company": "Apple",
+      "title": "Sr. Software Engineer, App Processing",
+      "locations": [
+        "Seattle, WA, US"
+      ],
+      "url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010106436709",
+      "apply_url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010106436709",
+      "content": "Gmail Glassdoor alert from 2026-04-21. Sr. Software Engineer, App Processing at Apple in Seattle, WA. Salary range $172K - $302K employer estimate. Software engineer, app processing, backend services.",
+      "salary_lower": 172000,
+      "salary_upper": 302000,
+      "glassdoor_rating": 4.2,
+      "source": "gmail-glassdoor",
+      "enabled": true
+    },
+    {
+      "id": "glassdoor-1010087164363",
+      "company": "Google",
+      "title": "Senior Software Engineer",
+      "locations": [
+        "Seattle, WA, US"
+      ],
+      "url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010087164363",
+      "apply_url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010087164363",
+      "content": "Gmail Glassdoor job activity email from 2026-04-21. Senior Software Engineer at Google in Seattle, WA. Salary range $174K - $252K employer estimate.",
+      "salary_lower": 174000,
+      "salary_upper": 252000,
+      "glassdoor_rating": 4.4,
+      "source": "gmail-glassdoor",
+      "enabled": true
+    },
+    {
+      "id": "glassdoor-1010106147890",
+      "company": "Provn",
+      "title": "Senior Software Engineer",
+      "locations": [
+        "Seattle, WA, US"
+      ],
+      "url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010106147890",
+      "apply_url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010106147890",
+      "content": "Gmail Glassdoor job activity email from 2026-04-21. Senior Software Engineer at Provn in Seattle, WA. Salary range $155K - $211K employer estimate. Software engineer role; company rating was not present in the email and needs review.",
+      "salary_lower": 155000,
+      "salary_upper": 211000,
+      "source": "gmail-glassdoor",
+      "enabled": true
+    },
+    {
+      "id": "glassdoor-1010109860596",
+      "company": "Whatnot",
+      "title": "Software Engineer, Machine Learning Infrastructure",
+      "locations": [
+        "Seattle, WA, US"
+      ],
+      "url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010109860596",
+      "apply_url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010109860596",
+      "content": "Gmail Glassdoor alert from 2026-04-23. Software Engineer, Machine Learning Infrastructure at Whatnot in Seattle, WA. Salary range $190K - $300K employer estimate. Machine learning infrastructure and software engineer role.",
+      "salary_lower": 190000,
+      "salary_upper": 300000,
+      "glassdoor_rating": 4.1,
+      "source": "gmail-glassdoor",
+      "enabled": true
+    },
+    {
+      "id": "glassdoor-1010109670363",
+      "company": "Read AI",
+      "title": "Senior Software Engineer - Fullstack",
+      "locations": [
+        "Seattle, WA, US"
+      ],
+      "url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010109670363",
+      "apply_url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010109670363",
+      "content": "Gmail Glassdoor alert from 2026-04-23. Senior Software Engineer - Fullstack at Read AI in Seattle, WA. Salary range $180K - $220K employer estimate. Software engineer role at an AI-focused company; company rating was not present in the email and needs review.",
+      "salary_lower": 180000,
+      "salary_upper": 220000,
+      "source": "gmail-glassdoor",
+      "enabled": true
+    },
+    {
+      "id": "glassdoor-1010106925313",
+      "company": "Google",
+      "title": "Staff Software Engineer, Observability, OpenTelemetry",
+      "locations": [
+        "Kirkland, WA, US"
+      ],
+      "url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010106925313",
+      "apply_url": "https://www.glassdoor.com/partner/jobListing.htm?jobListingId=1010106925313",
+      "content": "Gmail Glassdoor alert from 2026-04-23. Staff Software Engineer, Observability, OpenTelemetry at Google in Kirkland, WA. Salary range $207K - $300K employer estimate. Staff-level software engineering role focused on observability and OpenTelemetry infrastructure.",
+      "salary_lower": 207000,
+      "salary_upper": 300000,
+      "glassdoor_rating": 4.4,
+      "source": "gmail-glassdoor",
+      "enabled": true
     }
   ]
 }

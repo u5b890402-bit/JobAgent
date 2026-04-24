@@ -58,6 +58,7 @@
   "sources": {
     "microsoft": {
       "enabled": true,
+      "search_url": "https://apply.careers.microsoft.com/careers?query=software+engineer+ai+backend&start=0&location=Seattle%2C+Washington%2C+United+States&pid=1970393556850647&sort_by=relevance&filter_distance=160&filter_include_remote=1",
       "queries": [
         "software engineer ai backend",
         "software engineer llm",

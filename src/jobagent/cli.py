@@ -1,18 +1,38 @@
 from __future__ import annotations
 
 import argparse
+import datetime
+import logging
 import sys
 from pathlib import Path
 
-from jobagent.browser import browser_context, llm_fill_loop
-from jobagent.config import default_config_path, load_config
+from jobagent.config import default_config_path, load_config, resolve_path
 from jobagent.constants import MICROSOFT_APPLY_URL
 from jobagent.evaluation import write_reports
 from jobagent.models import AgentError
 from jobagent.pipeline import scan_jobs
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+logging.getLogger("jobagent.llm").setLevel(logging.DEBUG)
+
+
+def _setup_file_logging(config_path: Path) -> None:
+    try:
+        config = load_config(config_path)
+        root = config_path.resolve().parents[1]
+        log_dir = resolve_path(config.output["state_dir"], base=root) / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        handler = logging.FileHandler(log_dir / f"job-agent-{stamp}.log", encoding="utf-8")
+        handler.setLevel(logging.DEBUG)
+        handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
+        logging.getLogger().addHandler(handler)
+    except Exception as exc:
+        logging.warning("Could not set up file logging: %s", exc)
 
 def command_login(args: argparse.Namespace) -> int:
+    from jobagent.browser import browser_context
+
     config_path = Path(args.config)
     config = load_config(config_path)
     pw, context = browser_context(config, config_path)
@@ -28,6 +48,8 @@ def command_login(args: argparse.Namespace) -> int:
 
 
 def command_apply(args: argparse.Namespace) -> int:
+    from jobagent.browser import browser_context, llm_fill_loop
+
     config_path = Path(args.config)
     config = load_config(config_path)
     if not config.output.get("review_before_submit", True):
@@ -101,6 +123,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    _setup_file_logging(Path(args.config))
     try:
         if args.command == "login":
             return command_login(args)

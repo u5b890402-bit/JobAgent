@@ -1,7 +1,15 @@
 README.md
 pyproject.toml
 src/jobagent/__init__.py
+src/jobagent/browser.py
 src/jobagent/cli.py
+src/jobagent/config.py
+src/jobagent/constants.py
+src/jobagent/evaluation.py
+src/jobagent/llm.py
+src/jobagent/models.py
+src/jobagent/pipeline.py
+src/jobagent/scanning.py
 src/jobagent.egg-info/PKG-INFO
 src/jobagent.egg-info/SOURCES.txt
 src/jobagent.egg-info/dependency_links.txt
